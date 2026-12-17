@@ -1,4 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { getDefaultRouteForRole, resolvePostLoginPath } from '@/config/navigation';
 import { ForbiddenPage } from '@/pages/ForbiddenPage';
 import type { Role } from '@/types/auth';
@@ -14,12 +16,49 @@ function AuthLoadingState({ message }: { message: string }) {
   );
 }
 
+function AuthErrorState({
+  message,
+  onRetry,
+  onLogout,
+}: {
+  message: string;
+  onRetry: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="w-full max-w-md space-y-4 rounded-lg border bg-card p-6 shadow-sm">
+        <h1 className="text-lg font-semibold text-foreground">Không thể xác thực phiên làm việc</h1>
+        <Alert variant="destructive">{message}</Alert>
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onLogout}>
+            Đăng xuất
+          </Button>
+          <Button type="button" onClick={onRetry}>
+            Thử lại
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RequireAuth() {
-  const { status } = useAuth();
+  const { status, errorMessage, retryAuth, logout } = useAuth();
   const location = useLocation();
 
   if (status === 'loading') {
     return <AuthLoadingState message="Đang xác thực phiên đăng nhập..." />;
+  }
+
+  if (status === 'error') {
+    return (
+      <AuthErrorState
+        message={errorMessage ?? 'Không thể kết nối tới máy chủ. Vui lòng thử lại.'}
+        onRetry={retryAuth}
+        onLogout={logout}
+      />
+    );
   }
 
   if (status === 'unauthenticated') {

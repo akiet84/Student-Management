@@ -170,4 +170,56 @@ describe('Frontend Auth & Role-Guarded App Shell', () => {
     expect(screen.queryByRole('heading', { name: /không có quyền truy cập/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Lớp đang mở' })).toHaveAttribute('aria-current', 'page');
   });
+
+  it('preserves stored JWT on transient network/5xx error during /auth/me and recovers on retry', async () => {
+    const user = userEvent.setup();
+    setStoredToken('jwt-admin');
+    const getCurrentUser = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(0, 'NETWORK_ERROR', 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.'),
+      )
+      .mockResolvedValueOnce({
+        id: 1,
+        username: 'admin',
+        email: 'admin@training.local',
+        fullName: 'Nguyễn Quản Trị',
+        role: 'TRAINING_ADMIN',
+        active: true,
+        instructorId: null,
+        studentId: null,
+      });
+
+    const authApi: AuthApi = {
+      login: vi.fn(),
+      getCurrentUser,
+    };
+
+    renderApp('/users', authApi);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể kết nối tới máy chủ');
+    expect(getStoredToken()).toBe('jwt-admin');
+
+    await user.click(screen.getByRole('button', { name: 'Thử lại' }));
+
+    expect(await screen.findByText('Nguyễn Quản Trị')).toBeInTheDocument();
+    expect(getStoredToken()).toBe('jwt-admin');
+  });
+
+  it('clears stored JWT and redirects to login when /auth/me rejects with 401', async () => {
+    setStoredToken('jwt-expired');
+    const authApi: AuthApi = {
+      login: vi.fn(),
+      getCurrentUser: vi
+        .fn()
+        .mockRejectedValue(
+          new ApiError(401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.'),
+        ),
+    };
+
+    renderApp('/users', authApi);
+
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(getStoredToken()).toBeNull();
+  });
 });

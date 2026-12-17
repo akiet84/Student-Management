@@ -7,9 +7,11 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -153,14 +155,23 @@ class AuthApiIntegrationTest extends AbstractIntegrationTest {
         );
         assertUniformError(missing, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
 
-        // Garbage / forged token
+        // Garbage / forged token (sent as Authorization header, not request body)
         ResponseEntity<JsonNode> forged = restTemplate.exchange(
                 "/api/v1/auth/me",
                 HttpMethod.GET,
-                new HttpEntity<>(bearerHeaders("not.a.valid.jwt"), jsonHeaders()),
+                new HttpEntity<>(bearerHeaders("not.a.valid.jwt")),
                 JsonNode.class
         );
         assertUniformError(forged, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+
+        // Unsigned JWT (alg=none) sent as Authorization header
+        ResponseEntity<JsonNode> algNone = restTemplate.exchange(
+                "/api/v1/auth/me",
+                HttpMethod.GET,
+                new HttpEntity<>(bearerHeaders("eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.")),
+                JsonNode.class
+        );
+        assertUniformError(algNone, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
 
         // Expired token via MutableClock (test config expiration = 3600s)
         mutableClock.advanceBy(Duration.ofSeconds(3601));
@@ -223,5 +234,51 @@ class AuthApiIntegrationTest extends AbstractIntegrationTest {
                 JsonNode.class
         );
         assertUniformError(authenticatedRegister, HttpStatus.NOT_FOUND, "NOT_FOUND");
+
+        // Unsupported media type must return 415 uniform JSON error, not 500
+        HttpHeaders plainTextHeaders = new HttpHeaders();
+        plainTextHeaders.setContentType(MediaType.TEXT_PLAIN);
+        plainTextHeaders.setAccept(List.of(MediaType.APPLICATION_JSON));
+        ResponseEntity<JsonNode> unsupportedMediaType = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new HttpEntity<>("identifier=admin&password=Demo@1234", plainTextHeaders),
+                JsonNode.class
+        );
+        assertUniformError(unsupportedMediaType, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE");
+
+        // Unacceptable media type must return 406 uniform JSON error, not 500
+        HttpHeaders unacceptableHeaders = new HttpHeaders();
+        unacceptableHeaders.setContentType(MediaType.APPLICATION_JSON);
+        unacceptableHeaders.setAccept(List.of(MediaType.TEXT_PLAIN));
+        ResponseEntity<JsonNode> notAcceptable = restTemplate.exchange(
+                "/api/v1/auth/login",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("identifier", "admin", "password", "Demo@1234"), unacceptableHeaders),
+                JsonNode.class
+        );
+        assertUniformError(notAcceptable, HttpStatus.NOT_ACCEPTABLE, "NOT_ACCEPTABLE");
+    }
+
+    @Test
+    void loginDoesNotReturn500WhenOneUsersUsernameMatchesAnotherUsersEmail() {
+        jdbcTemplate.update(
+                """
+                INSERT INTO users (username, email, password_hash, full_name, role, active)
+                VALUES ('admin@training.local', 'collision-test@training.local',
+                        '$2b$10$f7y2aB/1Z4p.dM1L0b2J.eL6W0o/5uB4T7/t.rY/b3c/K3L4a6O8C',
+                        'Collision Test User', 'STUDENT', TRUE)
+                """
+        );
+        try {
+            ResponseEntity<JsonNode> emailOwnerLogin = restTemplate.postForEntity(
+                    "/api/v1/auth/login",
+                    new HttpEntity<>(Map.of("identifier", "admin@training.local", "password", "Demo@1234"), jsonHeaders()),
+                    JsonNode.class
+            );
+            assertThat(emailOwnerLogin.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(emailOwnerLogin.getBody().path("user").path("username").asText()).isEqualTo("admin");
+        } finally {
+            jdbcTemplate.update("DELETE FROM users WHERE email = 'collision-test@training.local'");
+        }
     }
 }

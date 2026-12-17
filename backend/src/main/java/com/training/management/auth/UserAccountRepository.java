@@ -8,7 +8,9 @@ import java.util.Optional;
 
 public interface UserAccountRepository extends JpaRepository<UserAccount, Long> {
 
-    Optional<UserAccount> findByUsernameIgnoreCaseOrEmailIgnoreCase(String username, String email);
+    Optional<UserAccount> findByUsernameIgnoreCase(String username);
+
+    Optional<UserAccount> findByEmailIgnoreCase(String email);
 
     @Query(value = "SELECT id FROM instructors WHERE user_id = :userId", nativeQuery = true)
     Optional<Long> findInstructorIdByUserId(@Param("userId") Long userId);

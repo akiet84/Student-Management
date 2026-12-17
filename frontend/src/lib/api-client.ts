@@ -21,6 +21,8 @@ export type ApiErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'METHOD_NOT_ALLOWED'
+  | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'NOT_ACCEPTABLE'
   | 'NETWORK_ERROR'
   | 'INTERNAL_ERROR';
 
@@ -53,6 +55,8 @@ const VIETNAMESE_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   NOT_FOUND: 'Không tìm thấy tài nguyên được yêu cầu.',
   CONFLICT: 'Dữ liệu xung đột với trạng thái hiện tại.',
   METHOD_NOT_ALLOWED: 'Phương thức HTTP không được hỗ trợ cho yêu cầu này.',
+  UNSUPPORTED_MEDIA_TYPE: 'Định dạng dữ liệu gửi lên không được hỗ trợ.',
+  NOT_ACCEPTABLE: 'Định dạng phản hồi yêu cầu không được hỗ trợ.',
   NETWORK_ERROR: 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.',
   INTERNAL_ERROR: 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.',
 };
@@ -100,7 +104,10 @@ export function createApiClient(config: ApiClientConfig) {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: options.signal,
       });
-    } catch {
+    } catch (err) {
+      if (options.signal?.aborted || isAbortError(err)) {
+        throw err;
+      }
       throw new ApiError(0, 'NETWORK_ERROR', mapErrorToVietnameseMessage('NETWORK_ERROR'));
     }
 
@@ -112,7 +119,7 @@ export function createApiClient(config: ApiClientConfig) {
         config.onUnauthorized();
       }
       const payload = isApiErrorPayload(parsed) ? parsed : null;
-      const code = payload?.error ?? (response.status === 401 ? 'UNAUTHORIZED' : 'INTERNAL_ERROR');
+      const code = payload?.error ?? mapStatusToErrorCode(response.status);
       const message = mapErrorToVietnameseMessage(code, payload?.message);
       throw new ApiError(response.status, code, message, payload?.details ?? []);
     }
@@ -152,4 +159,36 @@ function isApiErrorPayload(value: unknown): value is ApiErrorPayload {
     'error' in value &&
     typeof (value as ApiErrorPayload).error === 'string'
   );
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (typeof DOMException !== 'undefined' &&
+      err instanceof DOMException &&
+      err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+function mapStatusToErrorCode(status: number): ApiErrorCode {
+  switch (status) {
+    case 400:
+      return 'BAD_REQUEST';
+    case 401:
+      return 'UNAUTHORIZED';
+    case 403:
+      return 'FORBIDDEN';
+    case 404:
+      return 'NOT_FOUND';
+    case 405:
+      return 'METHOD_NOT_ALLOWED';
+    case 406:
+      return 'NOT_ACCEPTABLE';
+    case 409:
+      return 'CONFLICT';
+    case 415:
+      return 'UNSUPPORTED_MEDIA_TYPE';
+    default:
+      return 'INTERNAL_ERROR';
+  }
 }

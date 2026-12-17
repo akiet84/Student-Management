@@ -31,9 +31,7 @@ public class AuthModule {
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
         String normalizedIdentifier = request.identifier().trim();
-        UserAccount user = userAccountRepository
-                .findByUsernameIgnoreCaseOrEmailIgnoreCase(normalizedIdentifier, normalizedIdentifier)
-                .orElse(null);
+        UserAccount user = findByIdentifier(normalizedIdentifier);
 
         String hashToCheck = user != null ? user.getPasswordHash() : DUMMY_BCRYPT_HASH;
         boolean passwordMatches = passwordEncoder.matches(request.password(), hashToCheck);
@@ -100,5 +98,16 @@ public class AuthModule {
                 instructorId,
                 studentId
         );
+    }
+
+    private UserAccount findByIdentifier(String normalizedIdentifier) {
+        if (normalizedIdentifier.contains("@")) {
+            return userAccountRepository.findByEmailIgnoreCase(normalizedIdentifier)
+                    .or(() -> userAccountRepository.findByUsernameIgnoreCase(normalizedIdentifier))
+                    .orElse(null);
+        }
+        return userAccountRepository.findByUsernameIgnoreCase(normalizedIdentifier)
+                .or(() -> userAccountRepository.findByEmailIgnoreCase(normalizedIdentifier))
+                .orElse(null);
     }
 }

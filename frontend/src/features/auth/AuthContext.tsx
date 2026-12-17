@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { createApiClient } from '@/lib/api-client';
+import { ApiError, createApiClient } from '@/lib/api-client';
 import type { CurrentUser, LoginRequest } from '@/types/auth';
 import { createAuthApi, type AuthApi } from './auth-api';
 import {
@@ -9,13 +9,15 @@ import {
   subscribeTokenCleared,
 } from './auth-storage';
 
-export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
+export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 
 export interface AuthContextValue {
   status: AuthStatus;
   user: CurrentUser | null;
+  errorMessage: string | null;
   login: (credentials: LoginRequest) => Promise<CurrentUser>;
   logout: () => void;
+  retryAuth: () => void;
 }
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
@@ -30,11 +32,20 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
     getStoredToken() ? 'loading' : 'unauthenticated',
   );
   const [user, setUser] = React.useState<CurrentUser | null>(null);
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = React.useState(0);
 
   const logout = React.useCallback(() => {
     clearStoredToken();
     setUser(null);
+    setErrorMessage(null);
     setStatus('unauthenticated');
+  }, []);
+
+  const retryAuth = React.useCallback(() => {
+    setErrorMessage(null);
+    setStatus('loading');
+    setRetryNonce((prev) => prev + 1);
   }, []);
 
   const authApi = React.useMemo(() => {
@@ -53,6 +64,7 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
     const token = getStoredToken();
     if (!token) {
       setUser(null);
+      setErrorMessage(null);
       setStatus('unauthenticated');
       return;
     }
@@ -65,18 +77,29 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
       .then((currentUser) => {
         if (cancelled) return;
         setUser(currentUser);
+        setErrorMessage(null);
         setStatus('authenticated');
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled || controller.signal.aborted) return;
-        logout();
+        if (err instanceof ApiError && err.status === 401) {
+          logout();
+          return;
+        }
+        setUser(null);
+        setErrorMessage(
+          err instanceof ApiError
+            ? err.message
+            : 'Không thể kết nối tới máy chủ. Vui lòng thử lại.',
+        );
+        setStatus('error');
       });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [authApi, logout]);
+  }, [authApi, logout, retryNonce]);
 
   React.useEffect(() => subscribeTokenCleared(logout), [logout]);
 
@@ -85,6 +108,7 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
       const response = await authApi.login(credentials);
       setStoredToken(response.accessToken);
       setUser(response.user);
+      setErrorMessage(null);
       setStatus('authenticated');
       return response.user;
     },
@@ -92,8 +116,8 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
   );
 
   const value = React.useMemo<AuthContextValue>(
-    () => ({ status, user, login, logout }),
-    [status, user, login, logout],
+    () => ({ status, user, errorMessage, login, logout, retryAuth }),
+    [status, user, errorMessage, login, logout, retryAuth],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

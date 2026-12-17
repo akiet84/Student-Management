@@ -74,4 +74,54 @@ describe('apiClient', () => {
     expect(mapErrorToVietnameseMessage('INVALID_CREDENTIALS')).toContain('không đúng');
     expect(mapErrorToVietnameseMessage('ACCOUNT_DISABLED')).toContain('vô hiệu hóa');
   });
+
+  it('rethrows AbortError directly instead of converting to NETWORK_ERROR', async () => {
+    const controller = new AbortController();
+    const abortErr = new DOMException('The operation was aborted.', 'AbortError');
+    const fetchMock = vi.fn().mockImplementation(() => {
+      controller.abort();
+      return Promise.reject(abortErr);
+    });
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      getToken: () => 'jwt-123',
+      onUnauthorized: vi.fn(),
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.get('/auth/me', { signal: controller.signal })).rejects.toBe(abortErr);
+  });
+
+  it('maps non-JSON 4xx responses by HTTP status instead of defaulting to INTERNAL_ERROR', async () => {
+    const cases: Array<[number, string]> = [
+      [400, 'BAD_REQUEST'],
+      [403, 'FORBIDDEN'],
+      [404, 'NOT_FOUND'],
+      [405, 'METHOD_NOT_ALLOWED'],
+      [406, 'NOT_ACCEPTABLE'],
+      [409, 'CONFLICT'],
+      [415, 'UNSUPPORTED_MEDIA_TYPE'],
+    ];
+
+    for (const [status, expectedCode] of cases) {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response('<html>Error</html>', {
+          status,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      );
+      const client = createApiClient({
+        baseUrl: '/api/v1',
+        getToken: () => 'jwt-123',
+        onUnauthorized: vi.fn(),
+        fetchImpl: fetchMock,
+      });
+
+      await expect(client.get('/test')).rejects.toMatchObject({
+        status,
+        code: expectedCode,
+      });
+    }
+  });
 });
