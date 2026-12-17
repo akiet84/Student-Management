@@ -1,0 +1,6 @@
+app:
+  jwt:
+    secret: test-only-jwt-secret-key-at-least-32-bytes-long-2026
+    expiration-seconds: 3600
+  cors:
+    allowed-origins: http://localhost:5173
