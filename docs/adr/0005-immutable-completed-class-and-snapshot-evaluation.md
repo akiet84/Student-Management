@@ -1,0 +1,3 @@
+# Immutable Completed Classes and Snapshot Evaluation
+
+When a **Training Admin** marks an `IN_PROGRESS` **Class Offering** as `COMPLETED`, the system evaluates every `ENROLLED` **Student** against the **Course**'s **Completion Rule**, persists `COMPLETED_PASSED` or `COMPLETED_FAILED` together with a `finalAttendanceRate` snapshot, and permanently locks **Attendance** and **Assessment Result** edits for that class. Physical deletion of any **Class Offering** in `IN_PROGRESS` or `COMPLETED` is forbidden so historical training metrics and student transcripts cannot drift if **Course** rules change later.
