@@ -32,11 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(AbstractIntegrationTest.ClockTestConfig.class)
 public abstract class AbstractIntegrationTest {
 
+    private static final TestDatasourceResolver.Target DB_TARGET = TestDatasourceResolver.resolve(System.getenv());
     private static final PostgreSQLContainer<?> POSTGRES_CONTAINER;
 
     static {
-        String externalDbUrl = System.getenv("TEST_DB_URL");
-        if (externalDbUrl == null || externalDbUrl.isBlank()) {
+        if (DB_TARGET instanceof TestDatasourceResolver.Target.Container) {
             POSTGRES_CONTAINER = new PostgreSQLContainer<>("postgres:16-alpine")
                     .withDatabaseName("training_management_test")
                     .withUsername("postgres")
@@ -49,23 +49,15 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void registerDatasourceProperties(DynamicPropertyRegistry registry) {
-        String externalDbUrl = System.getenv("TEST_DB_URL");
-        if (externalDbUrl != null && !externalDbUrl.isBlank()) {
-            registry.add("spring.datasource.url", () -> externalDbUrl);
-            registry.add("spring.datasource.username",
-                    () -> envOrDefault("TEST_DB_USERNAME", "postgres"));
-            registry.add("spring.datasource.password",
-                    () -> envOrDefault("TEST_DB_PASSWORD", "postgres"));
+        if (DB_TARGET instanceof TestDatasourceResolver.Target.External external) {
+            registry.add("spring.datasource.url", external::url);
+            registry.add("spring.datasource.username", external::username);
+            registry.add("spring.datasource.password", external::password);
         } else if (POSTGRES_CONTAINER != null) {
             registry.add("spring.datasource.url", POSTGRES_CONTAINER::getJdbcUrl);
             registry.add("spring.datasource.username", POSTGRES_CONTAINER::getUsername);
             registry.add("spring.datasource.password", POSTGRES_CONTAINER::getPassword);
         }
-    }
-
-    private static String envOrDefault(String key, String fallback) {
-        String value = System.getenv(key);
-        return (value == null || value.isBlank()) ? fallback : value;
     }
 
     @TestConfiguration
