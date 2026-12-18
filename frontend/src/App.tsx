@@ -9,6 +9,7 @@ import {
   RequireRole,
   RoleHomeRedirect,
 } from '@/features/auth/RouteGuards';
+import { UsersPage } from '@/features/users/UsersPage';
 import { ModulePlaceholderPage } from '@/pages/ModulePlaceholderPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
@@ -36,15 +37,7 @@ export function AppRoutes() {
           </Route>
 
           <Route element={<RequireRole allowedRoles={getAllowedRolesForPath('/users')} />}>
-            <Route
-              path="/users"
-              element={
-                <ModulePlaceholderPage
-                  title="Quản lý tài khoản"
-                  description="Tạo mới, cập nhật và khóa/mở khóa tài khoản người dùng trong tổ chức."
-                />
-              }
-            />
+            <Route path="/users" element={<UsersPage />} />
           </Route>
 
           <Route element={<RequireRole allowedRoles={getAllowedRolesForPath('/courses')} />}>

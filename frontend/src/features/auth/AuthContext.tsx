@@ -18,6 +18,9 @@ export interface AuthContextValue {
   login: (credentials: LoginRequest) => Promise<CurrentUser>;
   logout: () => void;
   retryAuth: () => void;
+  syncCurrentUser: (
+    updated: Pick<CurrentUser, 'id' | 'email' | 'fullName' | 'active'>,
+  ) => void;
 }
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
@@ -43,10 +46,14 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
   }, []);
 
   const retryAuth = React.useCallback(() => {
+    if (!getStoredToken()) {
+      logout();
+      return;
+    }
     setErrorMessage(null);
     setStatus('loading');
     setRetryNonce((prev) => prev + 1);
-  }, []);
+  }, [logout]);
 
   const authApi = React.useMemo(() => {
     if (injectedAuthApi) {
@@ -63,9 +70,6 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
   React.useEffect(() => {
     const token = getStoredToken();
     if (!token) {
-      setUser(null);
-      setErrorMessage(null);
-      setStatus('unauthenticated');
       return;
     }
 
@@ -115,9 +119,25 @@ export function AuthProvider({ children, authApi: injectedAuthApi }: AuthProvide
     [authApi],
   );
 
+  const syncCurrentUser = React.useCallback(
+    (updated: Pick<CurrentUser, 'id' | 'email' | 'fullName' | 'active'>) => {
+      setUser((prev) =>
+        prev && prev.id === updated.id
+          ? {
+              ...prev,
+              email: updated.email,
+              fullName: updated.fullName,
+              active: updated.active,
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
   const value = React.useMemo<AuthContextValue>(
-    () => ({ status, user, errorMessage, login, logout, retryAuth }),
-    [status, user, errorMessage, login, logout, retryAuth],
+    () => ({ status, user, errorMessage, login, logout, retryAuth, syncCurrentUser }),
+    [status, user, errorMessage, login, logout, retryAuth, syncCurrentUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

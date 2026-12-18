@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '@/App';
 import { ApiError } from '@/lib/api-client';
 import type { AuthApi } from './auth-api';
@@ -21,6 +21,19 @@ function renderApp(initialPath: string, authApi: AuthApi) {
 describe('Frontend Auth & Role-Guarded App Shell', () => {
   beforeEach(() => {
     clearStoredToken();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('redirects unauthenticated users to Vietnamese login without self-register and logs in as Admin', async () => {
@@ -59,7 +72,7 @@ describe('Frontend Auth & Role-Guarded App Shell', () => {
     });
 
     expect(await screen.findByText('Nguyễn Quản Trị')).toBeInTheDocument();
-    expect(screen.getByText('Quản trị đào tạo')).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByText('Quản trị đào tạo')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Quản lý tài khoản' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Tài khoản' })).toHaveAttribute('aria-current', 'page');
   });

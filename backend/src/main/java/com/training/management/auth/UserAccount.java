@@ -47,6 +47,43 @@ public class UserAccount {
     protected UserAccount() {
     }
 
+    static UserAccount create(
+            String username,
+            String email,
+            String passwordHash,
+            String fullName,
+            Role role,
+            boolean active,
+            Instant now
+    ) {
+        UserAccount account = new UserAccount();
+        account.username = username;
+        account.email = email;
+        account.passwordHash = passwordHash;
+        account.fullName = fullName;
+        account.role = role;
+        account.active = active;
+        account.createdAt = now;
+        account.updatedAt = now;
+        return account;
+    }
+
+    void updateDetails(
+            String email,
+            String fullName,
+            boolean active,
+            String newPasswordHash,
+            Instant now
+    ) {
+        this.email = email;
+        this.fullName = fullName;
+        this.active = active;
+        if (newPasswordHash != null) {
+            this.passwordHash = newPasswordHash;
+        }
+        this.updatedAt = now;
+    }
+
     public Long getId() {
         return id;
     }
@@ -73,5 +110,13 @@ public class UserAccount {
 
     public boolean isActive() {
         return active;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 }
